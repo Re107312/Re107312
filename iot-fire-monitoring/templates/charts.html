@@ -1,0 +1,250 @@
+{% extends "base.html" %}
+{% block title %}图表分析{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h2><i class="fas fa-chart-bar"></i> 数据可视化分析</h2>
+        <div>
+            <select id="chartHours" class="form-control" style="width:150px;display:inline;" onchange="refreshAllCharts()">
+                <option value="1">最近1小时</option>
+                <option value="6">最近6小时</option>
+                <option value="24" selected>最近24小时</option>
+                <option value="72">最近3天</option>
+            </select>
+            <button class="btn btn-primary btn-sm" onclick="refreshAllCharts()">
+                <i class="fas fa-sync-alt"></i> 刷新图表
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- 仪表盘 -->
+<div class="card">
+    <div class="card-header"><h2><i class="fas fa-tachometer-alt"></i> 实时仪表盘</h2></div>
+    <div class="gauge-grid">
+        <div class="gauge-box" id="smokeGauge"></div>
+        <div class="gauge-box" id="tempGauge"></div>
+        <div class="gauge-box" id="humidityGauge"></div>
+    </div>
+</div>
+
+<!-- 折线图 -->
+<div class="chart-grid">
+    <div class="card">
+        <div class="card-header"><h2><i class="fas fa-chart-line"></i> 烟雾浓度变化曲线</h2></div>
+        <div class="chart-box large" id="smokeLineChart"></div>
+    </div>
+    <div class="card">
+        <div class="card-header"><h2><i class="fas fa-chart-line"></i> 温湿度变化曲线</h2></div>
+        <div class="chart-box large" id="thLineChart"></div>
+    </div>
+</div>
+
+<!-- 柱状图 -->
+<div class="chart-grid">
+    <div class="card">
+        <div class="card-header"><h2><i class="fas fa-chart-bar"></i> 异常数据统计</h2></div>
+        <div class="chart-box" id="abnormalBarChart"></div>
+    </div>
+    <div class="card">
+        <div class="card-header"><h2><i class="fas fa-chart-pie"></i> 数据分布概览</h2></div>
+        <div class="chart-box" id="distributionChart"></div>
+    </div>
+</div>
+
+<!-- 告警分布 -->
+<div class="card">
+    <div class="card-header"><h2><i class="fas fa-bell"></i> 告警类型分布</h2></div>
+    <div class="chart-box" id="alertPieChart" style="height:350px;"></div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+let smokeLineChart, thLineChart, abnormalBarChart, distributionChart, alertPieChart;
+let smokeGauge, tempGauge, humidityGauge;
+
+function initAllCharts() {
+    smokeLineChart = echarts.init(document.getElementById('smokeLineChart'));
+    thLineChart = echarts.init(document.getElementById('thLineChart'));
+    abnormalBarChart = echarts.init(document.getElementById('abnormalBarChart'));
+    distributionChart = echarts.init(document.getElementById('distributionChart'));
+    alertPieChart = echarts.init(document.getElementById('alertPieChart'));
+    smokeGauge = echarts.init(document.getElementById('smokeGauge'));
+    tempGauge = echarts.init(document.getElementById('tempGauge'));
+    humidityGauge = echarts.init(document.getElementById('humidityGauge'));
+    refreshAllCharts();
+}
+
+async function refreshAllCharts() {
+    const hours = document.getElementById('chartHours').value;
+    const resp = await apiGet(`/data/stats?hours=${hours}`);
+    if (resp.code !== 0) return;
+
+    const data = resp.data;
+
+    // 烟雾折线图
+    smokeLineChart.setOption({
+        tooltip: { trigger: 'axis' },
+        title: { text: '烟雾浓度趋势', left: 'center', textStyle: { fontSize: 14 } },
+        xAxis: { type: 'category', data: data.smoke.timestamps, axisLabel: { rotate: 45, fontSize: 10 } },
+        yAxis: { type: 'value', name: 'ppm' },
+        dataZoom: [{ type: 'inside' }, { type: 'slider' }],
+        series: [{
+            name: '烟雾浓度',
+            data: data.smoke.values,
+            type: 'line',
+            smooth: true,
+            lineStyle: { color: '#ef4444', width: 2 },
+            itemStyle: { color: '#ef4444' },
+            areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+                colorStops: [{ offset: 0, color: 'rgba(239,68,68,0.3)' }, { offset: 1, color: 'rgba(239,68,68,0.05)' }] } },
+            markLine: {
+                silent: true,
+                label: { fontSize: 11 },
+                data: [
+                    { yAxis: 500, name: '预警线', lineStyle: { color: '#f59e0b', type: 'dashed' } },
+                    { yAxis: 800, name: '报警线', lineStyle: { color: '#ef4444', type: 'dashed' } }
+                ]
+            }
+        }]
+    });
+
+    // 温湿度折线图
+    thLineChart.setOption({
+        tooltip: { trigger: 'axis' },
+        title: { text: '温湿度变化趋势', left: 'center', textStyle: { fontSize: 14 } },
+        legend: { data: ['温度', '湿度'], bottom: 0 },
+        xAxis: { type: 'category', data: data.temp_humidity.timestamps, axisLabel: { rotate: 45, fontSize: 10 } },
+        yAxis: [
+            { type: 'value', name: '°C', min: 0 },
+            { type: 'value', name: '%', min: 0, max: 100 }
+        ],
+        dataZoom: [{ type: 'inside' }, { type: 'slider' }],
+        series: [
+            {
+                name: '温度', data: data.temp_humidity.temperature,
+                type: 'line', smooth: true,
+                lineStyle: { color: '#f59e0b', width: 2 },
+                itemStyle: { color: '#f59e0b' },
+                markLine: { silent: true, data: [
+                    { yAxis: 50, name: '预警线', lineStyle: { color: '#ef4444', type: 'dashed' } }
+                ]}
+            },
+            {
+                name: '湿度', data: data.temp_humidity.humidity,
+                type: 'line', smooth: true, yAxisIndex: 1,
+                lineStyle: { color: '#3b82f6', width: 2 },
+                itemStyle: { color: '#3b82f6' },
+                markLine: { silent: true, data: [
+                    { yAxis: 90, name: '上限', lineStyle: { color: '#f59e0b', type: 'dashed' } },
+                    { yAxis: 20, name: '下限', lineStyle: { color: '#f59e0b', type: 'dashed' } }
+                ]}
+            }
+        ]
+    });
+
+    // 异常数据柱状图
+    const stats = data.statistics;
+    abnormalBarChart.setOption({
+        tooltip: { trigger: 'axis' },
+        title: { text: '正常/异常数据对比', left: 'center', textStyle: { fontSize: 14 } },
+        xAxis: { type: 'category', data: ['正常数据', '异常数据'] },
+        yAxis: { type: 'value', name: '记录数' },
+        series: [{
+            type: 'bar',
+            data: [
+                { value: stats.normal_records, itemStyle: { color: '#10b981' } },
+                { value: stats.abnormal_records, itemStyle: { color: '#ef4444' } }
+            ],
+            label: { show: true, position: 'top', fontSize: 13, fontWeight: 'bold' }
+        }]
+    });
+
+    // 数据分布饼图
+    distributionChart.setOption({
+        tooltip: { trigger: 'item' },
+        title: { text: '数据分布', left: 'center', textStyle: { fontSize: 14 } },
+        series: [{
+            type: 'pie',
+            radius: ['40%', '70%'],
+            label: { formatter: '{b}\n{d}%' },
+            data: [
+                { value: stats.normal_records, name: '正常', itemStyle: { color: '#10b981' } },
+                { value: stats.abnormal_records, name: '异常', itemStyle: { color: '#ef4444' } }
+            ]
+        }]
+    });
+
+    // 仪表盘
+    const latestSmoke = data.smoke.values.length > 0 ? data.smoke.values[data.smoke.values.length - 1] : 0;
+    const latestTemp = data.temp_humidity.temperature.length > 0 ? data.temp_humidity.temperature[data.temp_humidity.temperature.length - 1] : 0;
+    const latestHum = data.temp_humidity.humidity.length > 0 ? data.temp_humidity.humidity[data.temp_humidity.humidity.length - 1] : 0;
+
+    smokeGauge.setOption({
+        title: { text: '烟雾浓度 (ppm)', left: 'center', textStyle: { fontSize: 12 } },
+        series: [{
+            type: 'gauge', min: 0, max: 1000,
+            axisLine: { lineStyle: { width: 20, color: [[0.5, '#10b981'], [0.8, '#f59e0b'], [1, '#ef4444']] } },
+            pointer: { itemStyle: { color: '#1f2937' } },
+            detail: { formatter: '{value}', fontSize: 20 },
+            data: [{ value: latestSmoke }]
+        }]
+    });
+
+    tempGauge.setOption({
+        title: { text: '温度 (°C)', left: 'center', textStyle: { fontSize: 12 } },
+        series: [{
+            type: 'gauge', min: 0, max: 80,
+            axisLine: { lineStyle: { width: 20, color: [[0.625, '#10b981'], [0.8125, '#f59e0b'], [1, '#ef4444']] } },
+            pointer: { itemStyle: { color: '#1f2937' } },
+            detail: { formatter: '{value}', fontSize: 20 },
+            data: [{ value: latestTemp }]
+        }]
+    });
+
+    humidityGauge.setOption({
+        title: { text: '湿度 (%)', left: 'center', textStyle: { fontSize: 12 } },
+        series: [{
+            type: 'gauge', min: 0, max: 100,
+            axisLine: { lineStyle: { width: 20, color: [[0.2, '#ef4444'], [0.9, '#10b981'], [1, '#f59e0b']] } },
+            pointer: { itemStyle: { color: '#1f2937' } },
+            detail: { formatter: '{value}', fontSize: 20 },
+            data: [{ value: latestHum }]
+        }]
+    });
+
+    // 告警分布饼图
+    const alertsResp = await apiGet('/alerts?limit=200');
+    if (alertsResp.code === 0) {
+        const typeCount = {};
+        alertsResp.data.forEach(a => {
+            typeCount[a.alert_type] = (typeCount[a.alert_type] || 0) + 1;
+        });
+        const pieData = Object.entries(typeCount).map(([k, v]) => ({
+            value: v,
+            name: k === 'smoke' ? '烟雾告警' : k === 'temperature' ? '温度告警' : '湿度告警'
+        }));
+
+        alertPieChart.setOption({
+            tooltip: { trigger: 'item' },
+            title: { text: '告警类型分布', left: 'center', textStyle: { fontSize: 14 } },
+            series: [{
+                type: 'pie',
+                radius: '65%',
+                label: { formatter: '{b}: {c}次 ({d}%)' },
+                data: pieData.length ? pieData : [{ value: 1, name: '无告警' }],
+                itemStyle: { borderRadius: 4, borderColor: '#fff', borderWidth: 2 }
+            }]
+        });
+    }
+}
+
+document.addEventListener('DOMContentLoaded', initAllCharts);
+window.addEventListener('resize', () => {
+    [smokeLineChart, thLineChart, abnormalBarChart, distributionChart, alertPieChart,
+     smokeGauge, tempGauge, humidityGauge].forEach(c => c && c.resize());
+});
+</script>
+{% endblock %}

@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+{% block title %}命令下发{% endblock %}
+
+{% block content %}
+<!-- 命令下发面板 -->
+<div class="card">
+    <div class="card-header">
+        <h2><i class="fas fa-terminal"></i> 云端命令下发</h2>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;">
+        <div>
+            <div class="form-group">
+                <label>目标设备</label>
+                <select id="cmdDeviceId" class="form-control">
+                    <option value="">选择设备...</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>命令类型</label>
+                <select id="cmdName" class="form-control" onchange="updateCommandParams()">
+                    <option value="">选择命令...</option>
+                    <option value="ALARM_CONTROL">报警控制</option>
+                    <option value="THRESHOLD_CONFIG">阈值配置</option>
+                    <option value="DEVICE_REBOOT">设备重启</option>
+                    <option value="FAN_CONTROL">风扇控制</option>
+                    <option value="SPRINKLER_CONTROL">喷淋控制</option>
+                </select>
+            </div>
+            <div class="form-group" id="cmdParamsGroup" style="display:none;">
+                <label>命令参数（JSON格式）</label>
+                <textarea id="cmdParams" class="form-control" rows="4" style="font-family:monospace;"></textarea>
+            </div>
+            <button class="btn btn-primary" onclick="sendCommand()">
+                <i class="fas fa-paper-plane"></i> 下发命令
+            </button>
+            <div id="cmdResult" style="margin-top:16px;"></div>
+        </div>
+        <div style="background:#f8fafc;padding:16px;border-radius:8px;">
+            <h4 style="margin-bottom:12px;">命令说明</h4>
+            <ul style="font-size:13px;line-height:2;padding-left:16px;">
+                <li><strong>报警控制</strong> - 控制设备报警器开关</li>
+                <li><strong>阈值配置</strong> - 远程配置传感器阈值</li>
+                <li><strong>设备重启</strong> - 远程重启设备</li>
+                <li><strong>风扇控制</strong> - 控制排烟风扇开关</li>
+                <li><strong>喷淋控制</strong> - 控制消防喷淋系统</li>
+            </ul>
+            <h4 style="margin:16px 0 12px;">参数示例</h4>
+            <pre style="background:#1e293b;color:#e2e8f0;padding:12px;border-radius:6px;font-size:12px;">{
+  "action": "on",
+  "duration": 30,
+  "level": "high"
+}</pre>
+        </div>
+    </div>
+</div>
+
+<!-- 命令下发记录 -->
+<div class="card">
+    <div class="card-header">
+        <h2><i class="fas fa-history"></i> 命令下发记录</h2>
+        <button class="btn btn-outline btn-sm" onclick="loadCommandHistory()">
+            <i class="fas fa-sync-alt"></i> 刷新
+        </button>
+    </div>
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>设备ID</th>
+                    <th>命令名称</th>
+                    <th>命令参数</th>
+                    <th>状态</th>
+                    <th>结果</th>
+                    <th>创建时间</th>
+                    <th>执行时间</th>
+                </tr>
+            </thead>
+            <tbody id="cmdHistoryBody">
+                <tr><td colspan="8" class="text-center">加载中...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+async function loadDevices() {
+    const resp = await apiGet('/devices');
+    if (resp.code === 0) {
+        const select = document.getElementById('cmdDeviceId');
+        select.innerHTML = '<option value="">选择设备...</option>' +
+            resp.data.map(d => `<option value="${d.device_id}">${d.device_name} (${d.device_id})</option>`).join('');
+    }
+}
+
+function updateCommandParams() {
+    const cmdName = document.getElementById('cmdName').value;
+    const paramsGroup = document.getElementById('cmdParamsGroup');
+    const paramsArea = document.getElementById('cmdParams');
+
+    const defaultParams = {
+        'ALARM_CONTROL': '{"action": "on", "duration": 30}',
+        'THRESHOLD_CONFIG': '{"smoke_threshold": 500, "temp_threshold": 50}',
+        'DEVICE_REBOOT': '{"delay": 5}',
+        'FAN_CONTROL': '{"action": "on", "speed": "high"}',
+        'SPRINKLER_CONTROL': '{"action": "off"}'
+    };
+
+    if (cmdName && defaultParams[cmdName]) {
+        paramsGroup.style.display = 'block';
+        paramsArea.value = defaultParams[cmdName];
+    } else {
+        paramsGroup.style.display = 'none';
+        paramsArea.value = '';
+    }
+}
+
+async function sendCommand() {
+    const deviceId = document.getElementById('cmdDeviceId').value;
+    const commandName = document.getElementById('cmdName').value;
+    const paramsStr = document.getElementById('cmdParams').value;
+
+    if (!deviceId || !commandName) {
+        showToast('请选择设备和命令类型', 'error');
+        return;
+    }
+
+    let commandParams = {};
+    try {
+        if (paramsStr) commandParams = JSON.parse(paramsStr);
+    } catch (e) {
+        showToast('命令参数JSON格式错误', 'error');
+        return;
+    }
+
+    const resultDiv = document.getElementById('cmdResult');
+    resultDiv.innerHTML = '<div class="loading">命令下发中...</div>';
+
+    const resp = await apiPost('/commands/send', {
+        device_id: deviceId,
+        command_name: commandName,
+        command_params: commandParams
+    });
+
+    if (resp.code === 0) {
+        resultDiv.innerHTML = `
+            <div style="padding:16px;background:#dcfce7;border-radius:8px;border-left:4px solid #10b981;">
+                <strong><i class="fas fa-check-circle"></i> 命令下发成功</strong>
+                <p style="margin-top:8px;font-size:13px;">${resp.message}</p>
+                <pre style="background:#1e293b;color:#e2e8f0;padding:10px;border-radius:4px;margin-top:8px;font-size:12px;">${JSON.stringify(resp.data.iot_response, null, 2)}</pre>
+            </div>`;
+        showToast('命令下发成功', 'success');
+        loadCommandHistory();
+    } else {
+        resultDiv.innerHTML = `
+            <div style="padding:16px;background:#fef2f2;border-radius:8px;border-left:4px solid #ef4444;">
+                <strong><i class="fas fa-times-circle"></i> 命令下发失败</strong>
+                <p style="margin-top:8px;font-size:13px;">${resp.message}</p>
+            </div>`;
+        showToast('命令下发失败: ' + resp.message, 'error');
+    }
+}
+
+async function loadCommandHistory() {
+    const resp = await apiGet('/commands?limit=50');
+    const tbody = document.getElementById('cmdHistoryBody');
+    if (resp.code === 0 && resp.data.length) {
+        tbody.innerHTML = resp.data.map(c => `
+            <tr>
+                <td>${c.id}</td>
+                <td>${c.device_id}</td>
+                <td><strong>${c.command_name}</strong></td>
+                <td><small>${c.command_params || '-'}</small></td>
+                <td>${
+                    c.status === 'sent' ? '<span class="badge badge-online">已发送</span>' :
+                    c.status === 'pending' ? '<span class="badge badge-warning">待发送</span>' :
+                    c.status === 'failed' ? '<span class="badge badge-critical">失败</span>' :
+                    '<span class="badge badge-normal">'+c.status+'</span>'
+                }</td>
+                <td><small>${c.result_message || '-'}</small></td>
+                <td>${c.created_at || '-'}</td>
+                <td>${c.executed_at || '-'}</td>
+            </tr>
+        `).join('');
+    } else {
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center">暂无命令下发记录</td></tr>';
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    loadDevices();
+    loadCommandHistory();
+});
+</script>
+{% endblock %}

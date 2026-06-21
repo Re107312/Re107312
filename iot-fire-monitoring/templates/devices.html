@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}设备管理{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h2><i class="fas fa-microchip"></i> 设备列表</h2>
+        <button class="btn btn-primary btn-sm" onclick="refreshDevices()">
+            <i class="fas fa-sync-alt"></i> 刷新设备列表
+        </button>
+    </div>
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>设备ID</th>
+                    <th>设备名称</th>
+                    <th>设备类型</th>
+                    <th>安装位置</th>
+                    <th>在线状态</th>
+                    <th>最后在线时间</th>
+                    <th>学号</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody id="deviceTableBody">
+                <tr><td colspan="8" class="text-center">加载中...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- 设备影子详情 -->
+<div class="card">
+    <div class="card-header">
+        <h2><i class="fas fa-cloud"></i> 设备影子详情</h2>
+        <select id="shadowDeviceSelect" class="form-control" style="width:auto;" onchange="loadDeviceShadow()">
+            <option value="">选择设备...</option>
+        </select>
+    </div>
+    <div id="shadowDetail" class="text-center" style="padding:20px;color:var(--text-secondary);">
+        请选择一个设备查看影子数据
+    </div>
+</div>
+
+<!-- 阈值配置 -->
+<div class="card">
+    <div class="card-header">
+        <h2><i class="fas fa-sliders-h"></i> 传感器阈值配置</h2>
+    </div>
+    <div class="stats-grid">
+        <div style="padding:16px;background:#fef2f2;border-radius:8px;border-left:4px solid #ef4444;">
+            <h4 style="margin-bottom:8px;">烟雾浓度</h4>
+            <p>预警阈值: <strong>500 ppm</strong></p>
+            <p>报警阈值: <strong>800 ppm</strong></p>
+        </div>
+        <div style="padding:16px;background:#fffbeb;border-radius:8px;border-left:4px solid #f59e0b;">
+            <h4 style="margin-bottom:8px;">温度</h4>
+            <p>预警阈值: <strong>50.0 °C</strong></p>
+            <p>报警阈值: <strong>65.0 °C</strong></p>
+        </div>
+        <div style="padding:16px;background:#eff6ff;border-radius:8px;border-left:4px solid #3b82f6;">
+            <h4 style="margin-bottom:8px;">湿度</h4>
+            <p>下限预警: <strong>20.0 %</strong></p>
+            <p>上限预警: <strong>90.0 %</strong></p>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+async function refreshDevices() {
+    const tbody = document.getElementById('deviceTableBody');
+    const select = document.getElementById('shadowDeviceSelect');
+    tbody.innerHTML = '<tr><td colspan="8" class="text-center">加载中...</td></tr>';
+
+    const resp = await apiGet('/devices');
+    if (resp.code !== 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center">加载失败</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = resp.data.map(d => `
+        <tr>
+            <td><strong>${d.device_id}</strong></td>
+            <td>${d.device_name}</td>
+            <td>${
+                d.device_type === 'smoke'
+                    ? '<span class="badge badge-warning">烟雾传感器</span>'
+                    : '<span class="badge badge-online">温湿度传感器</span>'
+            }</td>
+            <td>${d.location || '-'}</td>
+            <td>${renderStatusBadge(d.status)}</td>
+            <td>${d.last_online_time || '从未上线'}</td>
+            <td>${d.student_id}</td>
+            <td>
+                <button class="btn btn-outline btn-sm" onclick="viewShadow('${d.device_id}')">
+                    <i class="fas fa-eye"></i> 查看影子
+                </button>
+            </td>
+        </tr>
+    `).join('');
+
+    // 更新下拉列表
+    select.innerHTML = '<option value="">选择设备...</option>' +
+        resp.data.map(d => `<option value="${d.device_id}">${d.device_name} (${d.device_id})</option>`).join('');
+
+    showToast('设备列表已刷新', 'success');
+}
+
+async function loadDeviceShadow() {
+    const deviceId = document.getElementById('shadowDeviceSelect').value;
+    const container = document.getElementById('shadowDetail');
+    if (!deviceId) {
+        container.innerHTML = '<div style="padding:20px;color:var(--text-secondary);">请选择一个设备查看影子数据</div>';
+        return;
+    }
+
+    container.innerHTML = '<div class="loading">加载中...</div>';
+    const resp = await apiGet(`/devices/${deviceId}/shadow`);
+    if (resp.code !== 0) {
+        container.innerHTML = '<div class="empty-state">设备影子数据获取失败</div>';
+        return;
+    }
+
+    const shadow = resp.data;
+    const reported = shadow.shadow && shadow.shadow[0] ? shadow.shadow[0].reported : {};
+
+    container.innerHTML = `
+        <div style="padding:20px;">
+            <h4>设备ID: ${shadow.device_id}</h4>
+            <p>更新时间: ${shadow.timestamp || '-'}</p>
+            <pre style="background:#1e293b;color:#e2e8f0;padding:16px;border-radius:8px;margin-top:12px;overflow-x:auto;font-size:13px;">${JSON.stringify(reported, null, 2)}</pre>
+        </div>
+    `;
+}
+
+function viewShadow(deviceId) {
+    document.getElementById('shadowDeviceSelect').value = deviceId;
+    loadDeviceShadow();
+}
+
+document.addEventListener('DOMContentLoaded', refreshDevices);
+</script>
+{% endblock %}
